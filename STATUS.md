@@ -18,7 +18,7 @@
   - `HybridRetriever.search`: dense + sparse prefetch, ACL filter on each prefetch and top level, RRF fusion. `tests/test_retriever_acl.py` covers all 12 tenant x role identities.
   - `OpenAICompatProvider.chat` (non-streaming; 429/5xx/timeout -> retryable, 4xx/malformed -> non-retryable, `Retry-After` parsed). Providers registered from `models.yaml` only when their key is set (`app/gateway/factory.py`); `ModelRouter.chat` (M1) calls the first configured model of the chain once.
   - `/v1/chat`: JWT -> trace -> retrieve -> `wrap_documents` -> router -> `answer + citations + trace_id`. LLM errors -> 502, Qdrant errors -> 503, both with `trace_id`. The `retrieve` span logs `retrieved_doc_ids`.
-  - `/ready`: Qdrant `/readyz` + collection present + Redis PING.
+  - `/ready`: Qdrant `/readyz` + collection present + Redis PING + embedder/reranker warm-up (`loading` until loaded). The Docker HEALTHCHECK uses `/ready`; the image installs the `embed` extra by default.
   - `tests/test_m1_acceptance.py` (HTTP route + real pipeline on in-memory Qdrant) and `scripts/check_acl.py` (live leak check against the running Qdrant).
 
 - M2 items 1–4:

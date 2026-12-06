@@ -1,6 +1,9 @@
 services:
   api:
-    build: .
+    build:
+      context: .
+      args:
+        EXTRAS: embed  # real bge-m3 + bge-reranker; "" builds the slim fake-only image
     ports:
       - "8000:8000"
     env_file: .env
@@ -14,6 +17,7 @@ services:
         condition: service_healthy
     volumes:
       - ./logs:/app/logs
+      - hf_cache:/home/appuser/.cache/huggingface  # downloaded models survive rebuilds
 
   qdrant:
     image: qdrant/qdrant:v1.13.0  # bump deliberately; hybrid Query API needs >= 1.10
@@ -37,3 +41,4 @@ services:
 
 volumes:
   qdrant_data:
+  hf_cache:

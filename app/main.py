@@ -105,7 +105,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         ),
     )
     # Load the embedding model in the background so the first request does not pay for it.
-    warmup = asyncio.create_task(_warm_up(embedder, reranker))
+    # /ready reports the outcome: "loading" until warm-up finishes, then "ok" or the error type.
+    app.state.model_checks = {"embedder": "loading", "reranker": "loading"}
+    warmup = asyncio.create_task(_warm_up(embedder, reranker, app.state.model_checks))
     try:
         yield
     finally:
@@ -117,16 +119,24 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         await app.state.redis.aclose()
 
 
-async def _warm_up(embedder: Embedder, reranker: Reranker) -> None:
+async def _warm_up(embedder: Embedder, reranker: Reranker, checks: dict[str, str]) -> None:
+    """Load both models once and record the outcome in `checks` for /ready.
+
+    A failure is not retried here; the first real request retries the load and fails the same
+    way, so /ready stays not_ready until the process is fixed and restarted."""
     try:
         await embedder.embed(["warm-up"])
+        checks["embedder"] = "ok"
         log_event(logger, "embedder_ready", dense_dim=embedder.dense_dim)
     except Exception as exc:  # noqa: BLE001 - surfaced on the first real request too
+        checks["embedder"] = type(exc).__name__
         log_event(logger, "embedder_warmup_failed", level=logging.ERROR, error=str(exc))
     try:
         await reranker.rerank("warm-up", [_WARMUP_CHUNK], top_n=1)
+        checks["reranker"] = "ok"
         log_event(logger, "reranker_ready", reranker=reranker.name)
     except Exception as exc:  # noqa: BLE001 - surfaced on the first real request too
+        checks["reranker"] = type(exc).__name__
         log_event(logger, "reranker_warmup_failed", level=logging.ERROR, error=str(exc))
 
 
@@ -201,7 +211,8 @@ async def health() -> dict[str, str]:
 async def ready(
     request: Request, settings: Annotated[Settings, Depends(get_settings)]
 ) -> JSONResponse:
-    """Readiness: Qdrant reachable with the collection present, Redis answering PING."""
+    """Readiness: Qdrant reachable with the collection present, Redis answering PING, and the
+    embedder and reranker loaded by the startup warm-up."""
     checks: dict[str, str] = {}
     try:
         r = await request.app.state.http.get(f"{settings.qdrant_url}/readyz", timeout=2.0)
@@ -220,6 +231,7 @@ async def ready(
         checks["redis"] = "ok"
     except Exception as exc:  # noqa: BLE001
         checks["redis"] = type(exc).__name__
+    checks.update(request.app.state.model_checks)
     ok = all(v == "ok" for v in checks.values())
     return JSONResponse(
         {"status": "ready" if ok else "not_ready", "checks": checks},

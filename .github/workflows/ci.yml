@@ -68,5 +68,8 @@ jobs:
           context: .
           push: false
           tags: enterprise-rag-gateway:ci
+          # Slim image (no torch / FlagEmbedding): CI checks that the image builds, not the models.
+          build-args: |
+            EXTRAS=
           cache-from: type=gha
           cache-to: type=gha,mode=max

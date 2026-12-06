@@ -101,7 +101,7 @@ Client ──(Authorization: Bearer <JWT>)──►
 cp .env.example .env            # fill in API keys
 docker compose up -d qdrant redis
 python -m venv .venv
-.venv/Scripts/pip install -e ".[dev]"     # Linux/macOS: .venv/bin/pip
+.venv/Scripts/pip install -e ".[dev,embed]"   # Linux/macOS: .venv/bin/pip; tests alone need only .[dev]
 .venv/Scripts/pytest tests/ -v
 .venv/Scripts/uvicorn app.main:app --reload --port 8000
 ```
@@ -119,7 +119,12 @@ curl -s localhost:8000/v1/chat -H "Authorization: Bearer $TOKEN" \
      -H "Content-Type: application/json" -d '{"query": "How many performance rating tiers are there?"}'
 ```
 
-Start the whole stack: `docker compose up --build`
+Start the whole stack: `docker compose up --build`. The image installs the `embed` extra
+(CPU-only torch) so the default bge-m3 embedder and bge-reranker work; the first start downloads
+both models into the `hf_cache` volume. The container reports healthy only when `/ready` passes:
+Qdrant with the collection ingested, Redis, and both models loaded. `/health` is liveness only.
+A slim image without the models (`--build-arg EXTRAS=`) runs only with `RAG_EMBEDDER=fake` and
+`RAG_RERANKER=fake`.
 
 CI (`.github/workflows/ci.yml`) runs on every pull request and push to `main`: ruff lint and
 format, golden-set validation, the full test suite on Python 3.11 and 3.12, the offline
